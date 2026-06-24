@@ -84,25 +84,25 @@ type BaseModelInterface[T any] interface {
 
 // 公共模型属性
 type BaseModel[T any] struct {
-	Id                    uint64            `json:"id" uri:"id" search:"-" gorm:"primarykey"` // 主键
-	CreateBy              string            `json:"createBy" gorm:"<-:create" search:"-"`     // 创建人
-	CreateByName          string            `json:"createByName" gorm:"<-:create" search:"-"` // 创建人名称
-	CreatedAt             db.LocalTime      `json:"createdAt" gorm:"<-:create"  search:"-"`   // 创建时间
-	UpdateBy              string            `json:"updateBy" gorm:"<-:update" search:"-"`     // 更新人
-	UpdateByName          string            `json:"updateByName" gorm:"<-:update" search:"-"` // 更新人名称
-	UpdatedAt             db.LocalTime      `json:"updatedAt" gorm:"<-:update" search:"-"`    // 更新时间
-	DeletedAt             gorm.DeletedAt    `json:"-" gorm:"index" search:"-"`                // 删除标记
-	Db                    *gorm.DB          `json:"-" gorm:"-" search:"-"`                    // 数据库连接
-	Ctx                   *gin.Context      `json:"-" gorm:"-" search:"-"`                    // 上下文
-	Preloads              map[string][]any  `json:"-" gorm:"-" search:"-"`                    // 预加载
-	TableName             string            `json:"-" gorm:"-" search:"-"`                    // 表名
-	OperatorId            string            `json:"-" gorm:"-" search:"-"`                    // 操作日志操作人id
-	OperatorName          string            `json:"-" gorm:"-" search:"-"`                    // 操作日志操作人
-	CustomerOrder         string            `json:"-" gorm:"-" search:"-" copier:"-" vd:"-"`  // 自定义排序规则
-	DefaultSearchConditon SearchCondition   `json:"-" gorm:"-" search:"-" copier:"-" vd:"-"`  // 默认搜索条件
-	PermissionConditons   []SearchCondition `json:"-" gorm:"-" search:"-" copier:"-" vd:"-"`  // 权限条件
-	StatesMachine         *fsm.FSM          `json:"-" gorm:"-" search:"-" copier:"-" vd:"-"`  // 状态机
-	EntityKey             string            `json:"-" gorm:"-" search:"-" copier:"-" vd:"-"`  // 业务实体Key
+	Id                    uint64            `json:"id" uri:"id" search:"-" gorm:"primarykey;comment:主键ID"`  // 主键ID
+	CreateBy              string            `json:"createBy" gorm:"<-:create;comment:创建人" search:"-"`       // 创建人
+	CreateByName          string            `json:"createByName" gorm:"<-:create;comment:创建人名称" search:"-"` // 创建人名称
+	CreatedAt             db.LocalTime      `json:"createdAt" gorm:"<-:create;comment:创建时间"  search:"-"`    // 创建时间
+	UpdateBy              string            `json:"updateBy" gorm:"<-:update;comment:更新人" search:"-"`       // 更新人
+	UpdateByName          string            `json:"updateByName" gorm:"<-:update;comment:更新人名称" search:"-"` // 更新人名称
+	UpdatedAt             db.LocalTime      `json:"updatedAt" gorm:"<-:update;comment:更新时间" search:"-"`     // 更新时间
+	DeletedAt             gorm.DeletedAt    `json:"-" gorm:"index;comment:删除标记" search:"-"`                 // 删除标记
+	Db                    *gorm.DB          `json:"-" gorm:"-" search:"-"`                                  // 数据库连接
+	Ctx                   *gin.Context      `json:"-" gorm:"-" search:"-"`                                  // 上下文
+	Preloads              map[string][]any  `json:"-" gorm:"-" search:"-"`                                  // 预加载
+	TableName             string            `json:"-" gorm:"-" search:"-"`                                  // 表名
+	OperatorId            string            `json:"-" gorm:"-" search:"-"`                                  // 操作日志操作人id
+	OperatorName          string            `json:"-" gorm:"-" search:"-"`                                  // 操作日志操作人
+	CustomerOrder         string            `json:"-" gorm:"-" search:"-" copier:"-" vd:"-"`                // 自定义排序规则
+	DefaultSearchConditon SearchCondition   `json:"-" gorm:"-" search:"-" copier:"-" vd:"-"`                // 默认搜索条件
+	PermissionConditons   []SearchCondition `json:"-" gorm:"-" search:"-" copier:"-" vd:"-"`                // 权限条件
+	StatesMachine         *fsm.FSM          `json:"-" gorm:"-" search:"-" copier:"-" vd:"-"`                // 状态机
+	EntityKey             string            `json:"-" gorm:"-" search:"-" copier:"-" vd:"-"`                // 业务实体Key
 }
 
 // 初始化模型
@@ -152,7 +152,6 @@ func NewBaseModel[T any](ctx *gin.Context, db *gorm.DB, tableName string, entity
 	dbContet := context.Background()
 	dbContet = context.WithValue(dbContet, "currUserId", userId)
 	dbContet = context.WithValue(dbContet, "currUserName", userName)
-	// baseModel.Db.Statement.Context = dbContet
 	baseModel.Db = baseModel.Db.WithContext(dbContet)
 
 	// 给一个空默认搜索条件
@@ -188,18 +187,6 @@ func WithCustomerOrder[T any](order string) Option[T] {
 }
 
 // ---------- 公共底层业务函数 ----------
-
-// 记录操作日志
-const LogTypeCreate string = "create"
-const LogTypeUpdate string = "update"
-const LogTypeDelete string = "delete"
-
-// 记录操作日志 ｜ todo
-func (b *BaseModel[T]) RecordLog(operatorType, operatorTypeName string, oldData, newData any) error {
-	// todo
-
-	return nil
-}
 
 // 数据校验钩子函数
 func (b *BaseModel[T]) Validate() error {
@@ -310,13 +297,6 @@ func (b *BaseModel[T]) Create() (*T, error) {
 	if err != nil {
 		return nil, err
 	}
-
-	// 记录日志
-	err = b.RecordLog(LogTypeCreate, "新增", new(T), entity)
-	if err != nil {
-		return nil, err
-	}
-
 	return entity, nil
 }
 
@@ -324,11 +304,6 @@ func (b *BaseModel[T]) Create() (*T, error) {
 func (b *BaseModel[T]) CreateWithData(data *T) (*T, error) {
 	// 执行创建操作
 	err := b.Tx().Omit(OmitUpdateFileds...).Create(data).Error
-	if err != nil {
-		return nil, err
-	}
-	// 记录日志
-	err = b.RecordLog(LogTypeCreate, "新增", new(T), data)
 	if err != nil {
 		return nil, err
 	}
@@ -349,14 +324,6 @@ func (b *BaseModel[T]) Update() (*T, error) {
 	if err != nil {
 		return nil, err
 	}
-
-	// 记录日志
-	// TODO 这里没有区分新旧数据，后续需要优化
-	err = b.RecordLog(LogTypeUpdate, "更新", entity, entity)
-	if err != nil {
-		return nil, err
-	}
-
 	return entity, nil
 }
 
@@ -365,13 +332,6 @@ func (b *BaseModel[T]) UpdateWithData(data *T) (*T, error) {
 	// 执行更新操作
 	session := &gorm.Session{FullSaveAssociations: true, Context: b.Db.Statement.Context}
 	err := b.Tx().Omit(OmitCreateFileds...).Session(session).Clauses(clause.OnConflict{UpdateAll: true}).Save(data).Error
-	if err != nil {
-		return nil, err
-	}
-
-	// 记录日志
-	// TODO 这里没有区分新旧数据，后续需要优化
-	err = b.RecordLog(LogTypeUpdate, "更新", data, data)
 	if err != nil {
 		return nil, err
 	}
@@ -945,7 +905,7 @@ func (b *BaseModel[T]) EventExecution(initStatus, event, eventZhName string, arg
 	}
 
 	// 记录操作日志
-	b.RecordLog(event, eventZhName, oldData, entity)
+	// b.RecordLog(event, eventZhName, oldData, entity)
 	return nil
 }
 
