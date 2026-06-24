@@ -84,25 +84,25 @@ type BaseModelInterface[T any] interface {
 
 // 公共模型属性
 type BaseModel[T any] struct {
-	Id                    uint64            `json:"id" uri:"id" search:"-" gorm:"primarykey"` // 主键
-	CreateBy              string            `json:"createBy" gorm:"<-:create" search:"-"`     // 创建人
-	CreateByName          string            `json:"createByName" gorm:"<-:create" search:"-"` // 创建人名称
-	CreatedAt             db.LocalTime      `json:"createdAt" gorm:"<-:create"  search:"-"`   // 创建时间
-	UpdateBy              string            `json:"updateBy" gorm:"<-:update" search:"-"`     // 更新人
-	UpdateByName          string            `json:"updateByName" gorm:"<-:update" search:"-"` // 更新人名称
-	UpdatedAt             db.LocalTime      `json:"updatedAt" gorm:"<-:update" search:"-"`    // 更新时间
-	DeletedAt             gorm.DeletedAt    `json:"-" gorm:"index" search:"-"`                // 删除标记
-	Db                    *gorm.DB          `json:"-" gorm:"-" search:"-"`                    // 数据库连接
-	Ctx                   *gin.Context      `json:"-" gorm:"-" search:"-"`                    // 上下文
-	Preloads              map[string][]any  `json:"-" gorm:"-" search:"-"`                    // 预加载
-	TableName             string            `json:"-" gorm:"-" search:"-"`                    // 表名
-	OperatorId            string            `json:"-" gorm:"-" search:"-"`                    // 操作日志操作人id
-	OperatorName          string            `json:"-" gorm:"-" search:"-"`                    // 操作日志操作人
-	CustomerOrder         string            `json:"-" gorm:"-" search:"-" copier:"-" vd:"-"`  // 自定义排序规则
-	DefaultSearchConditon SearchCondition   `json:"-" gorm:"-" search:"-" copier:"-" vd:"-"`  // 默认搜索条件
-	PermissionConditons   []SearchCondition `json:"-" gorm:"-" search:"-" copier:"-" vd:"-"`  // 权限条件
-	StatesMachine         *fsm.FSM          `json:"-" gorm:"-" search:"-" copier:"-" vd:"-"`  // 状态机
-	EntityKey             string            `json:"-" gorm:"-" search:"-" copier:"-" vd:"-"`  // 业务实体Key
+	Id                    uint64            `json:"id" uri:"id" search:"-" gorm:"primarykey;comment:主键ID"`  // 主键ID
+	CreateBy              string            `json:"createBy" gorm:"<-:create;comment:创建人" search:"-"`       // 创建人
+	CreateByName          string            `json:"createByName" gorm:"<-:create;comment:创建人名称" search:"-"` // 创建人名称
+	CreatedAt             db.LocalTime      `json:"createdAt" gorm:"<-:create;comment:创建时间"  search:"-"`    // 创建时间
+	UpdateBy              string            `json:"updateBy" gorm:"<-:update;comment:更新人" search:"-"`       // 更新人
+	UpdateByName          string            `json:"updateByName" gorm:"<-:update;comment:更新人名称" search:"-"` // 更新人名称
+	UpdatedAt             db.LocalTime      `json:"updatedAt" gorm:"<-:update;comment:更新时间" search:"-"`     // 更新时间
+	DeletedAt             gorm.DeletedAt    `json:"-" gorm:"index;comment:删除标记" search:"-"`                 // 删除标记
+	Db                    *gorm.DB          `json:"-" gorm:"-" search:"-"`                                  // 数据库连接
+	Ctx                   *gin.Context      `json:"-" gorm:"-" search:"-"`                                  // 上下文
+	Preloads              map[string][]any  `json:"-" gorm:"-" search:"-"`                                  // 预加载
+	TableName             string            `json:"-" gorm:"-" search:"-"`                                  // 表名
+	OperatorId            string            `json:"-" gorm:"-" search:"-"`                                  // 操作日志操作人id
+	OperatorName          string            `json:"-" gorm:"-" search:"-"`                                  // 操作日志操作人
+	CustomerOrder         string            `json:"-" gorm:"-" search:"-" copier:"-" vd:"-"`                // 自定义排序规则
+	DefaultSearchConditon SearchCondition   `json:"-" gorm:"-" search:"-" copier:"-" vd:"-"`                // 默认搜索条件
+	PermissionConditons   []SearchCondition `json:"-" gorm:"-" search:"-" copier:"-" vd:"-"`                // 权限条件
+	StatesMachine         *fsm.FSM          `json:"-" gorm:"-" search:"-" copier:"-" vd:"-"`                // 状态机
+	EntityKey             string            `json:"-" gorm:"-" search:"-" copier:"-" vd:"-"`                // 业务实体Key
 }
 
 // 初始化模型
