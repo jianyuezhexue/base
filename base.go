@@ -38,7 +38,8 @@ var ctxStoreKey = ctxStoreKeyType{}
 
 // ctxStore 请求级可变存储袋,替代原 gin.Context 的 Get/Set 能力。
 type ctxStore struct {
-	m sync.Map
+	m  sync.Map
+	mu sync.Mutex // 保护 check-then-set 类复合操作(如 GetDataWithCtxCache)的互斥锁
 }
 
 func (s *ctxStore) Get(key string) (any, bool) {
@@ -301,16 +302,16 @@ func (b *BaseModel[T]) Complete() error {
 
 // 获取当前时间
 func (b *BaseModel[T]) CurrTime() time.Time {
-	var currTime time.Time
-	// 从Ctx中读取当前时间
+	// 从Ctx中读取当前时间(安全类型断言,防止非 time.Time 类型存入时 panic)
 	store := storeFrom(b.Ctx)
-	ctxCurrTime, _ := store.Get("CurrTime")
-	if ctxCurrTime != nil {
-		return ctxCurrTime.(time.Time)
+	if v, ok := store.Get("CurrTime"); ok {
+		if t, ok := v.(time.Time); ok {
+			return t
+		}
 	}
 
-	// 如果没有手动设置
-	currTime = time.Now().Local() // 当前时间
+	// 如果没有手动设置,取当前时间并回填
+	currTime := time.Now().Local()
 	store.Set("CurrTime", currTime)
 	return currTime
 }
@@ -476,7 +477,7 @@ func (b *BaseModel[T]) Del(ids ...uint64) error {
 // 统计数据条数 | 搜索条件: 默认条件,权限条件,搜索条件,拓展搜索条件
 func (b *BaseModel[T]) Count(conds ...SearchCondition) (int64, error) {
 	var total int64
-	err := b.Db.Debug().Model(new(T)).
+	err := b.Db.Model(new(T)).
 		Scopes(b.DefaultSearchConditon).
 		Scopes(b.PermissionConditons...).
 		Scopes(conds...).
@@ -677,7 +678,7 @@ func (b *BaseModel[T]) GetByIds(Ids []uint64, preloads ...PreloadsType) ([]*T, e
 
 	// 数据查询
 	dataList := []*T{}
-	err := db.Debug().Find(&dataList).Error
+	err := db.Find(&dataList).Error
 	if err != nil {
 		return nil, err
 	}
@@ -889,6 +890,12 @@ func (b *BaseModel[T]) CheckBusinessCodesExist(filedName string, values []string
 // 如果当前业务实体Id存在(意味着当前数据已经落库,会跳过当前)
 // true 存在 false 不存在
 func (b *BaseModel[T]) CheckUniqueKeysExist(filedNames []string, values []string) (bool, error) {
+	// 列名安全校验：防止字段名拼接入 SQL 时产生注入风险
+	for _, name := range filedNames {
+		if err := validateSafeColumnName(name); err != nil {
+			return true, err
+		}
+	}
 	ids := []uint64{}
 	stringBuilder := fmt.Sprintf("(%v) = ?", strings.Join(filedNames, ","))
 	err := b.Db.Model(new(T)).Where(stringBuilder, values).Find(&ids).Error
@@ -919,6 +926,13 @@ func (b *BaseModel[T]) CheckUniqueKeysExistBatch(filedNames []string, values [][
 	res := make([]bool, len(values))
 	if len(values) == 0 || len(filedNames) == 0 {
 		return res, nil
+	}
+
+	// 列名安全校验：防止字段名拼接入 SQL 时产生注入风险
+	for _, name := range filedNames {
+		if err := validateSafeColumnName(name); err != nil {
+			return res, err
+		}
 	}
 
 	// 定义结构体
@@ -1040,9 +1054,10 @@ func (b *BaseModel[T]) EventExecution(initStatus, event, eventZhName string, arg
 
 // 获取事务Db
 func (m *BaseModel[T]) Tx() *gorm.DB {
-	db, exist := storeFrom(m.Ctx).Get("txDb")
-	if exist && db != nil {
-		return db.(*gorm.DB)
+	if v, exist := storeFrom(m.Ctx).Get("txDb"); exist && v != nil {
+		if db, ok := v.(*gorm.DB); ok {
+			return db
+		}
 	}
 	return m.Db
 }
@@ -1084,122 +1099,143 @@ func (m *BaseModel[T]) IsInTransaction() bool {
 // 创建前钩子函数
 func (b *BaseModel[T]) BeforeCreate(tx *gorm.DB) (err error) {
 
+	if tx == nil || tx.Statement == nil {
+		return fmt.Errorf("GORM tx 或 Statement 为空,请开发检查")
+	}
 	ctx := tx.Statement.Context
 
-	// 信息读取
-	currUserId := ctx.Value("currUserId")
-	if currUserId == nil || currUserId == "" {
-		return fmt.Errorf("Ctx中[currUserId]不存在,请开发检查")
+	// 信息读取(安全类型断言,防止非 string 类型存入时 panic)
+	currUserId, ok := ctx.Value("currUserId").(string)
+	if !ok || currUserId == "" {
+		return fmt.Errorf("Ctx中[currUserId]不存在或类型非法,请开发检查")
 	}
-	currUserName := ctx.Value("currUserName")
-	if currUserName == nil || currUserName == "" {
-		return fmt.Errorf("Ctx中[currUserName]不存在,请开发检查")
+	currUserName, ok := ctx.Value("currUserName").(string)
+	if !ok || currUserName == "" {
+		return fmt.Errorf("Ctx中[currUserName]不存在或类型非法,请开发检查")
 	}
 
 	// 自动维护创建人信息
 	if b.Id == 0 {
-		b.CreateBy = currUserId.(string)
-		b.CreateByName = currUserName.(string)
+		b.CreateBy = currUserId
+		b.CreateByName = currUserName
 	} else {
-		b.UpdateBy = currUserId.(string)
-		b.UpdateByName = currUserName.(string)
+		b.UpdateBy = currUserId
+		b.UpdateByName = currUserName
 	}
-	b.OperatorId = currUserId.(string)
-	b.OperatorName = currUserName.(string)
+	b.OperatorId = currUserId
+	b.OperatorName = currUserName
 	return nil
 }
 
 // 更新前钩子函数
 func (b *BaseModel[T]) BeforeUpdate(tx *gorm.DB) (err error) {
 
+	if tx == nil || tx.Statement == nil {
+		return fmt.Errorf("GORM tx 或 Statement 为空,请开发检查")
+	}
 	ctx := tx.Statement.Context
 
-	// 信息读取
-	currUserId := ctx.Value("currUserId")
-	if currUserId == nil || currUserId == "" {
-		return fmt.Errorf("Ctx中[currUserId]不存在,请开发检查")
+	// 信息读取(安全类型断言,防止非 string 类型存入时 panic)
+	currUserId, ok := ctx.Value("currUserId").(string)
+	if !ok || currUserId == "" {
+		return fmt.Errorf("Ctx中[currUserId]不存在或类型非法,请开发检查")
 	}
-	currUserName := ctx.Value("currUserName")
-	if currUserName == nil || currUserName == "" {
-		return fmt.Errorf("Ctx中[currUserName]不存在,请开发检查")
+	currUserName, ok := ctx.Value("currUserName").(string)
+	if !ok || currUserName == "" {
+		return fmt.Errorf("Ctx中[currUserName]不存在或类型非法,请开发检查")
 	}
 
 	// 自动维护创建人信息
-	b.UpdateBy = currUserId.(string)
-	b.UpdateByName = currUserName.(string)
-	b.OperatorId = currUserId.(string)
-	b.OperatorName = currUserName.(string)
+	b.UpdateBy = currUserId
+	b.UpdateByName = currUserName
+	b.OperatorId = currUserId
+	b.OperatorName = currUserName
 	return nil
 }
 
 // Save前钩子函数
 func (b *BaseModel[T]) BeforeSave(tx *gorm.DB) (err error) {
+	if tx == nil || tx.Statement == nil {
+		return fmt.Errorf("GORM tx 或 Statement 为空,请开发检查")
+	}
 	ctx := tx.Statement.Context
 
-	// 信息读取
-	currUserId := ctx.Value("currUserId")
-	if currUserId == nil || currUserId == "" {
-		return fmt.Errorf("Ctx中[currUserId]不存在,请开发检查")
+	// 信息读取(安全类型断言,防止非 string 类型存入时 panic)
+	currUserId, ok := ctx.Value("currUserId").(string)
+	if !ok || currUserId == "" {
+		return fmt.Errorf("Ctx中[currUserId]不存在或类型非法,请开发检查")
 	}
-	currUserName := ctx.Value("currUserName")
-	if currUserName == nil || currUserName == "" {
-		return fmt.Errorf("Ctx中[currUserName]不存在,请开发检查")
+	currUserName, ok := ctx.Value("currUserName").(string)
+	if !ok || currUserName == "" {
+		return fmt.Errorf("Ctx中[currUserName]不存在或类型非法,请开发检查")
 	}
 
 	// 自动维护创建人信息
 	if b.Id == 0 {
 		// 新建
-		b.CreateBy = currUserId.(string)
-		b.CreateByName = currUserName.(string)
+		b.CreateBy = currUserId
+		b.CreateByName = currUserName
 	}
 	if b.Id != 0 {
 		// 更新
-		b.UpdateBy = currUserId.(string)
-		b.UpdateByName = currUserName.(string)
+		b.UpdateBy = currUserId
+		b.UpdateByName = currUserName
 	}
-	b.OperatorId = currUserId.(string)
-	b.OperatorName = currUserName.(string)
+	b.OperatorId = currUserId
+	b.OperatorName = currUserName
 
 	return nil
 }
 
 // 删除前钩子函数
 func (b *BaseModel[T]) BeforeDelete(tx *gorm.DB) (err error) {
+	if tx == nil || tx.Statement == nil {
+		return fmt.Errorf("GORM tx 或 Statement 为空,请开发检查")
+	}
 	ctx := tx.Statement.Context
 
-	// 信息读取
-	currUserId := ctx.Value("currUserId")
-	if currUserId == nil || currUserId == "" {
-		return fmt.Errorf("Ctx中[currUserId]不存在,请开发检查")
+	// 信息读取(安全类型断言,防止非 string 类型存入时 panic)
+	currUserId, ok := ctx.Value("currUserId").(string)
+	if !ok || currUserId == "" {
+		return fmt.Errorf("Ctx中[currUserId]不存在或类型非法,请开发检查")
 	}
-	currUserName := ctx.Value("currUserName")
-	if currUserName == nil || currUserName == "" {
-		return fmt.Errorf("Ctx中[currUserName]不存在,请开发检查")
+	currUserName, ok := ctx.Value("currUserName").(string)
+	if !ok || currUserName == "" {
+		return fmt.Errorf("Ctx中[currUserName]不存在或类型非法,请开发检查")
 	}
 
 	// 自动维护创建人信息
-	b.UpdateBy = currUserId.(string)
-	b.UpdateByName = currUserName.(string)
-	b.OperatorId = currUserId.(string)
-	b.OperatorName = currUserName.(string)
+	b.UpdateBy = currUserId
+	b.UpdateByName = currUserName
+	b.OperatorId = currUserId
+	b.OperatorName = currUserName
 
 	return nil
 }
 
 // ---------- Ctx缓存 ----------
 
-// 设置缓存，增加防并发锁
+// GetDataWithCtxCache 请求级缓存:先从 store 读取,未命中则调用 fn 计算并回填。
+// 使用双检锁(double-checked locking)模式:快速路径无锁读,慢速路径加锁后二次检查。
 func GetDataWithCtxCache[T any](ctx context.Context, key string, fn func() (T, error)) (T, error) {
-
-	// 使用互斥锁防止并发
-	var mu sync.Mutex
-	mu.Lock()
-	defer mu.Unlock()
-
-	// 先判断Ctx中是否有数据
 	store := storeFrom(ctx)
+
+	// 快速路径:无锁读取(适用于已缓存场景)
 	if data, ok := store.Get(key); ok {
-		return data.(T), nil
+		if typed, ok := data.(T); ok {
+			return typed, nil
+		}
+	}
+
+	// 慢速路径:加锁后二次检查,避免重复调用 fn
+	store.mu.Lock()
+	defer store.mu.Unlock()
+
+	// 二次检查:可能其他 goroutine 已经计算并回填
+	if data, ok := store.Get(key); ok {
+		if typed, ok := data.(T); ok {
+			return typed, nil
+		}
 	}
 
 	// 执行函数
@@ -1215,13 +1251,12 @@ func GetDataWithCtxCache[T any](ctx context.Context, key string, fn func() (T, e
 	return data, nil
 }
 
-// 更新缓存
+// ResetDataWithCtxCache 强制更新请求级缓存(线程安全)。
 func ResetDataWithCtxCache[T any](ctx context.Context, key string, data T) {
-	// 使用互斥锁防止并发
-	var mu sync.Mutex
-	mu.Lock()
-	defer mu.Unlock()
+	store := storeFrom(ctx)
 
-	// 设置缓存
-	storeFrom(ctx).Set(key, data)
+	store.mu.Lock()
+	defer store.mu.Unlock()
+
+	store.Set(key, data)
 }
