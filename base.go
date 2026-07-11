@@ -12,7 +12,6 @@ import (
 
 	"slices"
 
-	"github.com/gin-gonic/gin"
 	"github.com/jianyuezhexue/base/db"
 	"github.com/jianyuezhexue/base/localCache"
 	"github.com/jianyuezhexue/base/tool"
@@ -28,7 +27,70 @@ var OmitUpdateFileds = []string{"updated_at", "update_by", "update_by_name"}
 // 底层类型约定
 type SearchCondition = func(db *gorm.DB) *gorm.DB
 type PreloadsType = map[string][]any
-type RecordLogFunc = func(ctx *gin.Context, operatorType, operatorTypeName string, oldData, newData any) error
+type RecordLogFunc = func(ctx context.Context, operatorType, operatorTypeName string, oldData, newData any) error
+
+// ctxStoreKey 是用于在 context.Context 中挂载可变存储袋的私有键。
+// context.Context 本身不可变,这里用一个指向 sync.Map 的指针作为"袋子",
+// 使得 txDb、CurrTime 等请求级可变数据可以在同一条 ctx 链路上就地读写。
+type ctxStoreKeyType struct{}
+
+var ctxStoreKey = ctxStoreKeyType{}
+
+// ctxStore 请求级可变存储袋,替代原 gin.Context 的 Get/Set 能力。
+type ctxStore struct {
+	m sync.Map
+}
+
+func (s *ctxStore) Get(key string) (any, bool) {
+	return s.m.Load(key)
+}
+
+func (s *ctxStore) Set(key string, value any) {
+	if value == nil {
+		s.m.Delete(key)
+		return
+	}
+	s.m.Store(key, value)
+}
+
+// WithStore 在 ctx 上挂载请求级可变存储袋并返回新的 ctx。
+//
+// 由于 context.Context 不可变,跨实体共享事务(txDb)/CurrTime/请求级缓存时,
+// 必须在业务入口处调用一次本函数,并把返回的 ctx 传给所有实体构造函数,例如:
+//
+//	ctx = base.WithStore(ctx)
+//	a := NewAEntity(ctx)
+//	b := NewBEntity(ctx) // a、b 共享同一个存储袋,a 开启的事务 b 可复用
+//
+// 若 ctx 上已存在存储袋则原样返回(幂等),因此重复调用是安全的。
+// 单实体场景无需手动调用: NewBaseModel 内部会自动挂载。
+func WithStore(ctx context.Context) context.Context {
+	newCtx, _ := withStore(ctx)
+	return newCtx
+}
+
+// withStore 确保 ctx 上挂载了可变存储袋:若已存在则原样返回(保证跨实体共享同一个袋子,
+// 事务 txDb 等可在多个实体间传递),否则新建一个挂上去。
+func withStore(ctx context.Context) (context.Context, *ctxStore) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if store, ok := ctx.Value(ctxStoreKey).(*ctxStore); ok && store != nil {
+		return ctx, store
+	}
+	store := &ctxStore{}
+	return context.WithValue(ctx, ctxStoreKey, store), store
+}
+
+// storeFrom 从 ctx 取出可变存储袋,不存在时返回一个临时袋(不会 panic)。
+func storeFrom(ctx context.Context) *ctxStore {
+	if ctx != nil {
+		if store, ok := ctx.Value(ctxStoreKey).(*ctxStore); ok && store != nil {
+			return store
+		}
+	}
+	return &ctxStore{}
+}
 
 var safeColumnNameRegex = regexp.MustCompile(`^([a-zA-Z_][a-zA-Z0-9_]*)(\.[a-zA-Z_][a-zA-Z0-9_]*)*$`)
 
@@ -93,7 +155,7 @@ type BaseModel[T any] struct {
 	UpdatedAt             db.LocalTime      `json:"updatedAt" gorm:"<-:update;comment:更新时间" search:"-"`     // 更新时间
 	DeletedAt             gorm.DeletedAt    `json:"-" gorm:"index;comment:删除标记" search:"-"`                 // 删除标记
 	Db                    *gorm.DB          `json:"-" gorm:"-" search:"-"`                                  // 数据库连接
-	Ctx                   *gin.Context      `json:"-" gorm:"-" search:"-"`                                  // 上下文
+	Ctx                   context.Context   `json:"-" gorm:"-" search:"-"`                                  // 上下文
 	Preloads              map[string][]any  `json:"-" gorm:"-" search:"-"`                                  // 预加载
 	TableName             string            `json:"-" gorm:"-" search:"-"`                                  // 表名
 	OperatorId            string            `json:"-" gorm:"-" search:"-"`                                  // 操作日志操作人id
@@ -105,23 +167,44 @@ type BaseModel[T any] struct {
 	EntityKey             string            `json:"-" gorm:"-" search:"-" copier:"-" vd:"-"`                // 业务实体Key
 }
 
+// 上下文中用户信息的键 | 与 db hook 中读取的键保持一致
+const CtxKeyCurrUserId = "currUserId"
+const CtxKeyCurrUserName = "currUserName"
+
+// 用户信息缺省值 | 当上下文中没有对应信息时使用,保证后续 hook 不因缺值而报错
+const DefaultCurrUserId = "0"
+const DefaultCurrUserName = "system"
+
+// ctxString 从 context 中读取字符串值,缺失或为空时返回默认值。
+func ctxString(ctx context.Context, key string, def string) string {
+	if ctx == nil {
+		return def
+	}
+	if v := ctx.Value(key); v != nil {
+		if s := fmt.Sprintf("%v", v); s != "" {
+			return s
+		}
+	}
+	return def
+}
+
 // 初始化模型
-func NewBaseModel[T any](ctx *gin.Context, db *gorm.DB, tableName string, entity *T) BaseModel[T] {
+func NewBaseModel[T any](ctx context.Context, db *gorm.DB, tableName string, entity *T) BaseModel[T] {
 
 	// 前置校验
 	if ctx == nil {
-		panic("调用[NewBaseModel]入参, ctx为nil,请开发检查")
-	}
-	if ctx.Request == nil {
-		panic("调用[NewBaseModel]入参, ctx.Request is nil,请开发检查")
+		ctx = context.Background()
 	}
 	if entity == nil {
 		panic("调用[NewBaseModel]入参, 传入的entity为nil,请开发检查")
 	}
 
-	// 从上下文中读取当前用户信息
-	userId, _ := ctx.Get("currUserId")
-	userName, _ := ctx.Get("currUserName")
+	// 挂载请求级可变存储袋(已存在则复用,保证跨实体共享同一事务)
+	ctx, _ = withStore(ctx)
+
+	// 从上下文中读取当前用户信息 | 缺失时使用默认值,避免后续 hook 报错
+	userId := ctxString(ctx, CtxKeyCurrUserId, DefaultCurrUserId)
+	userName := ctxString(ctx, CtxKeyCurrUserName, DefaultCurrUserName)
 
 	// 基础模型赋值
 	entityKey := fmt.Sprintf("%p", entity) // 实体指针地址
@@ -134,7 +217,7 @@ func NewBaseModel[T any](ctx *gin.Context, db *gorm.DB, tableName string, entity
 
 	// 读取Context中的deadline
 	remaining := 5 * time.Minute
-	deadline, ok := ctx.Request.Context().Deadline()
+	deadline, ok := ctx.Deadline()
 	if ok {
 		// 计算剩余时间
 		remaining = time.Until(deadline)
@@ -145,13 +228,13 @@ func NewBaseModel[T any](ctx *gin.Context, db *gorm.DB, tableName string, entity
 	localCache.Set(entityKey, entity, remaining)
 
 	// 从Ctx中读取用户信息
-	baseModel.OperatorId = fmt.Sprintf("%v", userId)
-	baseModel.OperatorName = fmt.Sprintf("%v", userName)
+	baseModel.OperatorId = userId
+	baseModel.OperatorName = userName
 
 	// 在db context 预埋用户信息
 	dbContet := context.Background()
-	dbContet = context.WithValue(dbContet, "currUserId", userId)
-	dbContet = context.WithValue(dbContet, "currUserName", userName)
+	dbContet = context.WithValue(dbContet, CtxKeyCurrUserId, userId)
+	dbContet = context.WithValue(dbContet, CtxKeyCurrUserName, userName)
 	// baseModel.Db.Statement.Context = dbContet
 	baseModel.Db = baseModel.Db.WithContext(dbContet)
 
@@ -220,14 +303,15 @@ func (b *BaseModel[T]) Complete() error {
 func (b *BaseModel[T]) CurrTime() time.Time {
 	var currTime time.Time
 	// 从Ctx中读取当前时间
-	ctxCurrTime, _ := b.Ctx.Get("CurrTime")
+	store := storeFrom(b.Ctx)
+	ctxCurrTime, _ := store.Get("CurrTime")
 	if ctxCurrTime != nil {
 		return ctxCurrTime.(time.Time)
 	}
 
 	// 如果没有手动设置
 	currTime = time.Now().Local() // 当前时间
-	b.Ctx.Set("CurrTime", currTime)
+	store.Set("CurrTime", currTime)
 	return currTime
 }
 
@@ -931,7 +1015,10 @@ func (b *BaseModel[T]) EventExecution(initStatus, event, eventZhName string, arg
 	copier.Copy(oldData, entity)
 
 	// 执行事件 | 注意状态没有变化是允许的
-	ctx := b.Ctx.Request.Context()
+	ctx := b.Ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	err = b.StatesMachine.Event(ctx, event, args)
 	noTransitionError := fsm.NoTransitionError{Err: nil}
 	if err != nil && !errors.Is(err, noTransitionError) {
@@ -953,7 +1040,7 @@ func (b *BaseModel[T]) EventExecution(initStatus, event, eventZhName string, arg
 
 // 获取事务Db
 func (m *BaseModel[T]) Tx() *gorm.DB {
-	db, exist := m.Ctx.Get("txDb")
+	db, exist := storeFrom(m.Ctx).Get("txDb")
 	if exist && db != nil {
 		return db.(*gorm.DB)
 	}
@@ -964,15 +1051,15 @@ func (m *BaseModel[T]) Tx() *gorm.DB {
 func (m *BaseModel[T]) Transaction(fc func(tx *gorm.DB) error, opts ...*sql.TxOptions) error {
 
 	// 防止重复开启事务
-	_, exist := m.Ctx.Get("txDb")
-	if exist {
+	store := storeFrom(m.Ctx)
+	if _, exist := store.Get("txDb"); exist {
 		return fmt.Errorf("事务已开启,不要重复开启事务,请开发检查")
 	}
 
 	// 开启事务
 	err := m.Db.Transaction(func(tx *gorm.DB) error {
 		// 预埋事务Db
-		m.Ctx.Set("txDb", tx)
+		store.Set("txDb", tx)
 
 		// 执行事务逻辑代码
 		if err := fc(tx); err != nil {
@@ -980,7 +1067,7 @@ func (m *BaseModel[T]) Transaction(fc func(tx *gorm.DB) error, opts ...*sql.TxOp
 		}
 
 		// 回收事务Db
-		m.Ctx.Set("txDb", nil)
+		store.Set("txDb", nil)
 		return nil
 	}, opts...)
 	return err
@@ -988,7 +1075,7 @@ func (m *BaseModel[T]) Transaction(fc func(tx *gorm.DB) error, opts ...*sql.TxOp
 
 // 检查是否已经开启事务
 func (m *BaseModel[T]) IsInTransaction() bool {
-	_, exist := m.Ctx.Get("txDb")
+	_, exist := storeFrom(m.Ctx).Get("txDb")
 	return exist
 }
 
@@ -1102,7 +1189,7 @@ func (b *BaseModel[T]) BeforeDelete(tx *gorm.DB) (err error) {
 // ---------- Ctx缓存 ----------
 
 // 设置缓存，增加防并发锁
-func GetDataWithCtxCache[T any](ctx *gin.Context, key string, fn func() (T, error)) (T, error) {
+func GetDataWithCtxCache[T any](ctx context.Context, key string, fn func() (T, error)) (T, error) {
 
 	// 使用互斥锁防止并发
 	var mu sync.Mutex
@@ -1110,7 +1197,8 @@ func GetDataWithCtxCache[T any](ctx *gin.Context, key string, fn func() (T, erro
 	defer mu.Unlock()
 
 	// 先判断Ctx中是否有数据
-	if data, ok := ctx.Get(key); ok {
+	store := storeFrom(ctx)
+	if data, ok := store.Get(key); ok {
 		return data.(T), nil
 	}
 
@@ -1122,18 +1210,18 @@ func GetDataWithCtxCache[T any](ctx *gin.Context, key string, fn func() (T, erro
 	}
 
 	// 设置缓存
-	ctx.Set(key, data)
+	store.Set(key, data)
 
 	return data, nil
 }
 
 // 更新缓存
-func ResetDataWithCtxCache[T any](ctx *gin.Context, key string, data T) {
+func ResetDataWithCtxCache[T any](ctx context.Context, key string, data T) {
 	// 使用互斥锁防止并发
 	var mu sync.Mutex
 	mu.Lock()
 	defer mu.Unlock()
 
 	// 设置缓存
-	ctx.Set(key, data)
+	storeFrom(ctx).Set(key, data)
 }

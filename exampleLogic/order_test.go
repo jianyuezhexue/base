@@ -1,14 +1,13 @@
 package examplelogic
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"strconv"
 	"testing"
 	"time"
 
-	"github.com/gin-gonic/gin"
 	"github.com/jianyuezhexue/base"
 	"github.com/jianyuezhexue/base/exampleDomain/salesOrder"
 	"github.com/jianyuezhexue/base/exampleDomain/salesOrderDetail"
@@ -17,12 +16,17 @@ import (
 	"gorm.io/gorm"
 )
 
+// mockCtx 构造携带用户信息的原生 context
+func mockCtx(userId, userName string) context.Context {
+	ctx := context.WithValue(context.Background(), base.CtxKeyCurrUserId, userId)
+	ctx = context.WithValue(ctx, base.CtxKeyCurrUserName, userName)
+	return ctx
+}
+
 // 新增接口
 func TestCreate(t *testing.T) {
 	// 0. 模拟数据
-	ctx := &gin.Context{Request: &http.Request{}}
-	ctx.Set("currUserId", "1")
-	ctx.Set("currUserName", "张三")
+	ctx := mockCtx("1", "张三")
 
 	// 模拟请求数据
 	reqData := &salesOrder.CreateSalesOrder{
@@ -76,9 +80,7 @@ func TestCreate(t *testing.T) {
 // 更新接口
 func TestUpdate(t *testing.T) {
 	// 0. 模拟数据
-	ctx := &gin.Context{Request: &http.Request{}}
-	ctx.Set("currUserId", "2")
-	ctx.Set("currUserName", "李四")
+	ctx := mockCtx("2", "李四")
 
 	// 模拟请求数据
 	reqData := &salesOrder.UpdateSalesOrder{
@@ -141,9 +143,7 @@ func TestUpdate(t *testing.T) {
 func TestList(t *testing.T) {
 
 	// 0. 模拟数据
-	ctx := &gin.Context{Request: &http.Request{}}
-	ctx.Set("currUserId", "110")
-	ctx.Set("currUserName", "张三")
+	ctx := mockCtx("110", "张三")
 
 	// 模拟请求数据
 	reqData := salesOrder.SearchSalesOrder{
@@ -190,7 +190,7 @@ func TestList(t *testing.T) {
 
 // TestCheckUniqueKeysExistBatch
 func TestCheckUniqueKeysExistBatch(t *testing.T) {
-	ctx := &gin.Context{Request: &http.Request{}}
+	ctx := context.Background()
 	// 1. 实例化业务实体
 	salesOrderEntity := salesOrder.NewSalesOrderEntity(ctx)
 
@@ -228,9 +228,7 @@ var Events = []fsm.EventDesc{
 
 func TestEventExecution(t *testing.T) {
 	// 0. 模拟数据
-	ctx := &gin.Context{Request: &http.Request{}}
-	ctx.Set("currUserId", "110")
-	ctx.Set("currUserName", "张三")
+	ctx := mockCtx("110", "张三")
 
 	// 1. 实例化业务实体
 	salesOrderEntity := salesOrder.NewSalesOrderEntity(ctx)
