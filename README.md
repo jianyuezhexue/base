@@ -116,7 +116,7 @@ func (p *Product) Complete() error {
 }
 
 // 4. 实体构造函数
-func NewProduct(ctx *gin.Context, db *gorm.DB) ProductInterface {
+func NewProduct(ctx *base.BaseContext, db *gorm.DB) ProductInterface {
     entity := &Product{}
     entity.BaseModel = base.NewBaseModel(ctx, db, entity.TableName(), entity)
     return entity
@@ -327,7 +327,7 @@ func (o *Order) Complete() error {
 ### 4. 实现构造函数
 
 ```go
-func NewOrder(ctx *gin.Context, db *gorm.DB, opts ...base.Option[Order]) OrderInterface {
+func NewOrder(ctx *base.BaseContext, db *gorm.DB, opts ...base.Option[Order]) OrderInterface {
     entity := &Order{}
     entity.BaseModel = base.NewBaseModel(ctx, db, entity.TableName(), entity)
 

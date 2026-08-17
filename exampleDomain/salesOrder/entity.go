@@ -48,7 +48,7 @@ var Events = []fsm.EventDesc{
 }
 
 // 实例化实体业务模型
-func NewSalesOrderEntity(ctx context.Context, opt ...base.Option[SalesOrderEntity]) SalesOrderInterface {
+func NewSalesOrderEntity(ctx *base.BaseContext, opt ...base.Option[SalesOrderEntity]) SalesOrderInterface {
 	entity := &SalesOrderEntity{}
 	entity.BaseModel = base.NewBaseModel(ctx, db.InitDb(), entity.TableName(), entity)
 

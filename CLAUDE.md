@@ -159,7 +159,7 @@ func (m *SalesOrderEntity) Complete() error { /* data completion logic */ }
 
 4. **Provide Constructor:**
 ```go
-func NewSalesOrderEntity(ctx *gin.Context, opt ...base.Option[SalesOrderEntity]) SalesOrderInterface {
+func NewSalesOrderEntity(ctx *base.BaseContext, opt ...base.Option[SalesOrderEntity]) SalesOrderInterface {
     entity := &SalesOrderEntity{}
     entity.BaseModel = base.NewBaseModel(ctx, db.InitDb(), entity.TableName(), entity)
     // Apply custom options if provided
@@ -199,12 +199,10 @@ The library uses GORM with `SingularTable` naming strategy.
 
 ## Testing Approach
 
-Tests use `testify/assert` and simulate Gin contexts:
+Tests use `testify/assert` and pass a literal `*base.BaseContext`:
 
 ```go
-ctx := &gin.Context{Request: &http.Request{}}
-ctx.Set("currUserId", "1")
-ctx.Set("currUserName", "张三")
+ctx := &base.BaseContext{CurrUserId: "1", CurrUserName: "张三"}
 ```
 
 Reference tests: `exampleLogic/order_test.go` demonstrates:

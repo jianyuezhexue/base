@@ -1,14 +1,13 @@
 package base
 
 import (
-	"context"
 	"sync"
 	"testing"
 )
 
 // TestGetDataWithCtxCacheConcurrent 并发场景下不应重复调用 fn（验证双检锁正确性）
 func TestGetDataWithCtxCacheConcurrent(t *testing.T) {
-	ctx := WithStore(context.Background())
+	ctx := &BaseContext{}
 	var mu sync.Mutex
 	callCount := 0
 
@@ -41,7 +40,7 @@ func TestGetDataWithCtxCacheConcurrent(t *testing.T) {
 
 // TestResetDataWithCtxCacheConcurrent 并发读写不应 panic, 最终读到的值应完整
 func TestResetDataWithCtxCacheConcurrent(t *testing.T) {
-	ctx := WithStore(context.Background())
+	ctx := &BaseContext{}
 
 	// 预热缓存
 	ResetDataWithCtxCache(ctx, "key", 0)
@@ -79,10 +78,10 @@ func TestResetDataWithCtxCacheConcurrent(t *testing.T) {
 
 // TestCtxCacheTypeAssertionSafety 缓存值类型不匹配时不应 panic
 func TestCtxCacheTypeAssertionSafety(t *testing.T) {
-	ctx := WithStore(context.Background())
+	ctx := &BaseContext{}
 
 	// 存入 string 类型
-	storeFrom(ctx).Set("typed-key", "hello")
+	storeOf(ctx).Set("typed-key", "hello")
 
 	// 以 int 类型读取（旧代码会 panic: data.(int)）
 	// 修复后应返回 fn 的计算结果作为降级
@@ -97,8 +96,8 @@ func TestCtxCacheTypeAssertionSafety(t *testing.T) {
 
 // TestCtxCacheWithoutStore 未挂载 store 时不应 panic
 func TestCtxCacheWithoutStore(t *testing.T) {
-	// 不调用 WithStore，直接使用 Background
-	ctx := context.Background()
+	// 传入 nil *BaseContext，storeOf 应返回临时袋而不 panic
+	var ctx *BaseContext
 
 	v, err := GetDataWithCtxCache(ctx, "no-store-key", func() (int, error) { return 7, nil })
 	if err != nil {

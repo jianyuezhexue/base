@@ -1,7 +1,6 @@
 package examplelogic
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"strconv"
@@ -16,11 +15,9 @@ import (
 	"gorm.io/gorm"
 )
 
-// mockCtx 构造携带用户信息的原生 context
-func mockCtx(userId, userName string) context.Context {
-	ctx := context.WithValue(context.Background(), base.CtxKeyCurrUserId, userId)
-	ctx = context.WithValue(ctx, base.CtxKeyCurrUserName, userName)
-	return ctx
+// mockCtx 构造携带用户信息的 BaseContext
+func mockCtx(userId, userName string) *base.BaseContext {
+	return &base.BaseContext{CurrUserId: userId, CurrUserName: userName}
 }
 
 // 新增接口
@@ -190,7 +187,7 @@ func TestList(t *testing.T) {
 
 // TestCheckUniqueKeysExistBatch
 func TestCheckUniqueKeysExistBatch(t *testing.T) {
-	ctx := context.Background()
+	ctx := &base.BaseContext{}
 	// 1. 实例化业务实体
 	salesOrderEntity := salesOrder.NewSalesOrderEntity(ctx)
 
