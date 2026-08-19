@@ -1,4 +1,4 @@
-module github.com/jianyuezhexue/base
+module github.com/jianyuezhexue/base/v3
 
 go 1.18
 

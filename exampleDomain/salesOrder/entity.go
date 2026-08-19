@@ -4,9 +4,9 @@ import (
 	"context"
 	"strconv"
 
-	"github.com/jianyuezhexue/base"
-	"github.com/jianyuezhexue/base/db"
-	"github.com/jianyuezhexue/base/exampleDomain/salesOrderDetail"
+	"github.com/jianyuezhexue/base/v3"
+	"github.com/jianyuezhexue/base/v3/db"
+	"github.com/jianyuezhexue/base/v3/exampleDomain/salesOrderDetail"
 	"github.com/looplab/fsm"
 )
 

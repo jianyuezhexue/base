@@ -1,7 +1,7 @@
 package salesOrderDetail
 
 import (
-	"github.com/jianyuezhexue/base"
+	"github.com/jianyuezhexue/base/v3"
 )
 
 type SalesOrderDetailInterface interface {

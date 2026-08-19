@@ -3,7 +3,7 @@ package salesOrderDetail
 import (
 	"testing"
 
-	"github.com/jianyuezhexue/base"
+	"github.com/jianyuezhexue/base/v3"
 	"github.com/stretchr/testify/assert"
 	"gorm.io/driver/mysql"
 	"gorm.io/gorm"

@@ -1,6 +1,6 @@
 package salesOrder
 
-import "github.com/jianyuezhexue/base/exampleDomain/salesOrderDetail"
+import "github.com/jianyuezhexue/base/v3/exampleDomain/salesOrderDetail"
 
 // 新增销售订单
 type CreateSalesOrder struct {

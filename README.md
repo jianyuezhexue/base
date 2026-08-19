@@ -53,7 +53,7 @@
 ### 安装
 
 ```bash
-go get github.com/jianyuezhexue/base
+go get github.com/jianyuezhexue/base/v3
 ```
 
 ### 依赖要求
@@ -70,7 +70,7 @@ package main
 
 import (
     "github.com/gin-gonic/gin"
-    "github.com/jianyuezhexue/base"
+    "github.com/jianyuezhexue/base/v3"
     "gorm.io/gorm"
 )
 

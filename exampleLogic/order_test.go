@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jianyuezhexue/base"
-	"github.com/jianyuezhexue/base/exampleDomain/salesOrder"
-	"github.com/jianyuezhexue/base/exampleDomain/salesOrderDetail"
+	"github.com/jianyuezhexue/base/v3"
+	"github.com/jianyuezhexue/base/v3/exampleDomain/salesOrder"
+	"github.com/jianyuezhexue/base/v3/exampleDomain/salesOrderDetail"
 	"github.com/looplab/fsm"
 	"github.com/stretchr/testify/assert"
 	"gorm.io/gorm"

@@ -12,9 +12,9 @@ import (
 
 	"slices"
 
-	"github.com/jianyuezhexue/base/db"
-	"github.com/jianyuezhexue/base/localCache"
-	"github.com/jianyuezhexue/base/tool"
+	"github.com/jianyuezhexue/base/v3/db"
+	"github.com/jianyuezhexue/base/v3/localCache"
+	"github.com/jianyuezhexue/base/v3/tool"
 	"github.com/jinzhu/copier"
 	"github.com/looplab/fsm"
 	"gorm.io/gorm"

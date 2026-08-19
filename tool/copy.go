@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jianyuezhexue/base/db"
+	"github.com/jianyuezhexue/base/v3/db"
 	"github.com/jinzhu/copier"
 )
 
