@@ -43,3 +43,71 @@ func TestLocalTime_IsLessThanToday(t *testing.T) {
 		})
 	}
 }
+
+func TestLocalTime_Scan(t *testing.T) {
+	now := time.Date(2026, 8, 17, 10, 30, 0, 0, time.Local)
+	tests := []struct {
+		name string
+		val  interface{}
+		want time.Time
+	}{
+		{"nil", nil, time.Time{}},
+		{"time.Time", now, now},
+		{"string", "2026-08-17 10:30:00", now},
+		{"bytes", []byte("2026-08-17 10:30:00"), now},
+		{"empty string", "", time.Time{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var lt LocalTime
+			if err := lt.Scan(tt.val); err != nil {
+				t.Fatalf("Scan(%v) error: %v", tt.val, err)
+			}
+			if got := time.Time(lt); !got.Equal(tt.want) {
+				t.Fatalf("Scan(%v) = %v, want %v", tt.val, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestLocalTime_GormDataType(t *testing.T) {
+	if got := (LocalTime{}).GormDataType(); got != "time" {
+		t.Errorf("LocalTime.GormDataType() = %s, want time", got)
+	}
+}
+
+func TestStringArray_Scan(t *testing.T) {
+	tests := []struct {
+		name string
+		val  interface{}
+		want StringArray
+	}{
+		{"nil", nil, nil},
+		{"bytes", []byte("a,b,c"), StringArray{"a", "b", "c"}},
+		{"string", "x,y", StringArray{"x", "y"}},
+		{"single", "solo", StringArray{"solo"}},
+		{"empty string", "", StringArray{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var m StringArray
+			if err := m.Scan(tt.val); err != nil {
+				t.Fatalf("Scan(%v) error: %v", tt.val, err)
+			}
+			if len(m) != len(tt.want) {
+				t.Fatalf("Scan(%v) = %v, want %v", tt.val, m, tt.want)
+			}
+			for i := range m {
+				if m[i] != tt.want[i] {
+					t.Fatalf("Scan(%v) = %v, want %v", tt.val, m, tt.want)
+				}
+			}
+		})
+	}
+}
+
+func TestStringArray_GormDataType(t *testing.T) {
+	if got := (StringArray{}).GormDataType(); got != "text" {
+		t.Errorf("StringArray.GormDataType() = %s, want text", got)
+	}
+}

@@ -9,6 +9,16 @@ import (
 	"gorm.io/gorm/schema"
 )
 
+// InitDbWithDialector 使用调用方传入的 dialector 初始化数据库连接,支持 MySQL/PostgreSQL/SQLite 等。
+func InitDbWithDialector(dialector gorm.Dialector, opts ...gorm.Option) *gorm.DB {
+	db, err := gorm.Open(dialector, opts...)
+	if err != nil {
+		panic(err)
+	}
+	return db
+}
+
+// InitDb 默认 MySQL 连接(保留原有行为),内部转调 InitDbWithDialector。
 func InitDb() *gorm.DB {
 	dataSourceName := "root:root@tcp(localhost:3306)/admin?charset=utf8mb4&parseTime=True&loc=Local&timeout=1000ms"
 	sqlDB, err := sql.Open("mysql", dataSourceName)
@@ -20,12 +30,8 @@ func InitDb() *gorm.DB {
 	sqlDB.SetConnMaxLifetime(time.Second * 28800) // SHOW VARIABLES LIKE '%timeout%';
 
 	// 生成gorm连接
-	Db, err := gorm.Open(
+	return InitDbWithDialector(
 		mysql.New(mysql.Config{Conn: sqlDB}),
 		&gorm.Config{NamingStrategy: schema.NamingStrategy{SingularTable: true}},
 	)
-	if err != nil {
-		panic(err)
-	}
-	return Db
 }

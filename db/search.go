@@ -156,6 +156,19 @@ const (
 	Postgres = "postgres"
 )
 
+// quoteIdent 按驱动返回标识符引号:PostgreSQL 用双引号,MySQL/SQLite 用反引号。
+func quoteIdent(driver, ident string) string {
+	if driver == Postgres {
+		return "\"" + ident + "\""
+	}
+	return "`" + ident + "`"
+}
+
+// qualColumn 返回带表前缀的列引用:`t`.`c`(MySQL) 或 "t"."c"(PostgreSQL)。
+func qualColumn(driver, table, column string) string {
+	return quoteIdent(driver, table) + "." + quoteIdent(driver, column)
+}
+
 // ResolveSearchQuery 解析
 /**
  * 	eq / exact / iexact 等于
@@ -201,48 +214,46 @@ func ResolveSearchQuery(driver string, q interface{}, condition Condition) {
 		case "left":
 			// 左关联
 			join := condition.SetJoinOn(t.Type, fmt.Sprintf(
-				"left join `%s` on `%s`.`%s` = `%s`.`%s`",
-				t.Join,
-				t.Join,
-				t.On[0],
-				t.Table,
-				t.On[1],
+				"left join %s on %s = %s",
+				quoteIdent(driver, t.Join),
+				qualColumn(driver, t.Join, t.On[0]),
+				qualColumn(driver, t.Table, t.On[1]),
 			))
 			ResolveSearchQuery(driver, qValue.Field(i).Interface(), join)
 		case "eq", "exact", "iexact":
-			condition.SetWhere(fmt.Sprintf("`%s`.`%s` = ?", t.Table, t.Column), []interface{}{qValue.Field(i).Interface()})
+			condition.SetWhere(fmt.Sprintf("%s = ?", qualColumn(driver, t.Table, t.Column)), []interface{}{qValue.Field(i).Interface()})
 		case "like", "contains", "icontains":
 			// fixme mysql不支持ilike
 			if driver == Postgres && (t.Type == "icontains" || t.Type == "like") {
-				condition.SetWhere(fmt.Sprintf("`%s`.`%s` ilike ?", t.Table, t.Column), []interface{}{"%" + qValue.Field(i).String() + "%"})
+				condition.SetWhere(fmt.Sprintf("%s ilike ?", qualColumn(driver, t.Table, t.Column)), []interface{}{"%" + qValue.Field(i).String() + "%"})
 			} else {
-				condition.SetWhere(fmt.Sprintf("`%s`.`%s` like ?", t.Table, t.Column), []interface{}{"%" + qValue.Field(i).String() + "%"})
+				condition.SetWhere(fmt.Sprintf("%s like ?", qualColumn(driver, t.Table, t.Column)), []interface{}{"%" + qValue.Field(i).String() + "%"})
 			}
 		case "gt":
-			condition.SetWhere(fmt.Sprintf("`%s`.`%s` > ?", t.Table, t.Column), []interface{}{qValue.Field(i).Interface()})
+			condition.SetWhere(fmt.Sprintf("%s > ?", qualColumn(driver, t.Table, t.Column)), []interface{}{qValue.Field(i).Interface()})
 		case "gte":
-			condition.SetWhere(fmt.Sprintf("`%s`.`%s` >= ?", t.Table, t.Column), []interface{}{qValue.Field(i).Interface()})
+			condition.SetWhere(fmt.Sprintf("%s >= ?", qualColumn(driver, t.Table, t.Column)), []interface{}{qValue.Field(i).Interface()})
 		case "lt":
-			condition.SetWhere(fmt.Sprintf("`%s`.`%s` < ?", t.Table, t.Column), []interface{}{qValue.Field(i).Interface()})
+			condition.SetWhere(fmt.Sprintf("%s < ?", qualColumn(driver, t.Table, t.Column)), []interface{}{qValue.Field(i).Interface()})
 		case "lte":
-			condition.SetWhere(fmt.Sprintf("`%s`.`%s` <= ?", t.Table, t.Column), []interface{}{qValue.Field(i).Interface()})
+			condition.SetWhere(fmt.Sprintf("%s <= ?", qualColumn(driver, t.Table, t.Column)), []interface{}{qValue.Field(i).Interface()})
 		case "startswith", "istartswith":
 			if driver == Postgres && t.Type == "istartswith" {
-				condition.SetWhere(fmt.Sprintf("`%s`.`%s` ilike ?", t.Table, t.Column), []interface{}{qValue.Field(i).String() + "%"})
+				condition.SetWhere(fmt.Sprintf("%s ilike ?", qualColumn(driver, t.Table, t.Column)), []interface{}{qValue.Field(i).String() + "%"})
 			} else {
-				condition.SetWhere(fmt.Sprintf("`%s`.`%s` like ?", t.Table, t.Column), []interface{}{qValue.Field(i).String() + "%"})
+				condition.SetWhere(fmt.Sprintf("%s like ?", qualColumn(driver, t.Table, t.Column)), []interface{}{qValue.Field(i).String() + "%"})
 			}
 		case "endswith", "iendswith":
 			if driver == Postgres && t.Type == "iendswith" {
-				condition.SetWhere(fmt.Sprintf("`%s`.`%s` ilike ?", t.Table, t.Column), []interface{}{"%" + qValue.Field(i).String()})
+				condition.SetWhere(fmt.Sprintf("%s ilike ?", qualColumn(driver, t.Table, t.Column)), []interface{}{"%" + qValue.Field(i).String()})
 			} else {
-				condition.SetWhere(fmt.Sprintf("`%s`.`%s` like ?", t.Table, t.Column), []interface{}{"%" + qValue.Field(i).String()})
+				condition.SetWhere(fmt.Sprintf("%s like ?", qualColumn(driver, t.Table, t.Column)), []interface{}{"%" + qValue.Field(i).String()})
 			}
 		// between 介于两者之间
 		case "between":
 			// 判断是否为字符串切片类型 并且长度为2
 			if qValue.Field(i).Kind() == reflect.Slice && len(qValue.Field(i).Interface().([]string)) == 2 {
-				condition.SetWhere(fmt.Sprintf("`%s`.`%s` between ? and ?", t.Table, t.Column), []interface{}{
+				condition.SetWhere(fmt.Sprintf("%s between ? and ?", qualColumn(driver, t.Table, t.Column)), []interface{}{
 					qValue.Field(i).Index(0).String(),
 					qValue.Field(i).Index(1).String(),
 				})
@@ -250,21 +261,21 @@ func ResolveSearchQuery(driver string, q interface{}, condition Condition) {
 		case "in":
 			// 判断值长度大于0
 			if qValue.Field(i).Kind() == reflect.Slice && qValue.Field(i).Len() > 0 {
-				condition.SetWhere(fmt.Sprintf("`%s`.`%s` in (?)", t.Table, t.Column), []interface{}{qValue.Field(i).Interface()})
+				condition.SetWhere(fmt.Sprintf("%s in (?)", qualColumn(driver, t.Table, t.Column)), []interface{}{qValue.Field(i).Interface()})
 			}
 		case "isnull":
 			if !(qValue.Field(i).IsZero() && qValue.Field(i).IsNil()) {
 				strVal := qValue.Field(i).String()
 				if strVal == "0" || strVal == "false" {
-					condition.SetWhere(fmt.Sprintf("`%s`.`%s` is null", t.Table, t.Column), make([]interface{}, 0))
+					condition.SetWhere(fmt.Sprintf("%s is null", qualColumn(driver, t.Table, t.Column)), make([]interface{}, 0))
 				} else {
-					condition.SetWhere(fmt.Sprintf("`%s`.`%s` is not null", t.Table, t.Column), make([]interface{}, 0))
+					condition.SetWhere(fmt.Sprintf("%s is not null", qualColumn(driver, t.Table, t.Column)), make([]interface{}, 0))
 				}
 			}
 		case "order":
 			switch strings.ToLower(qValue.Field(i).String()) {
 			case "desc", "asc":
-				condition.SetOrder(fmt.Sprintf("`%s`.`%s` %s", t.Table, t.Column, qValue.Field(i).String()))
+				condition.SetOrder(fmt.Sprintf("%s %s", qualColumn(driver, t.Table, t.Column), qValue.Field(i).String()))
 			}
 		case "page":
 			condition.SetPage(fmt.Sprintf("%v", qValue.Field(i).Interface()))

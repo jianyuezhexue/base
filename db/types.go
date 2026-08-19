@@ -19,12 +19,36 @@ func (t LocalTime) Value() (driver.Value, error) {
 	return tlt.UTC(), nil
 }
 func (t *LocalTime) Scan(v any) error {
-	if value, ok := v.(time.Time); ok {
+	switch value := v.(type) {
+	case nil:
+		*t = LocalTime(time.Time{})
+		return nil
+	case time.Time:
 		*t = LocalTime(value.In(time.Local))
 		return nil
+	case string:
+		if value == "" {
+			*t = LocalTime(time.Time{})
+			return nil
+		}
+		if parsed, err := time.ParseInLocation("2006-01-02 15:04:05", value, time.Local); err == nil {
+			*t = LocalTime(parsed)
+			return nil
+		}
+		if parsed, err := time.Parse(time.RFC3339, value); err == nil {
+			*t = LocalTime(parsed.In(time.Local))
+			return nil
+		}
+		return fmt.Errorf("can not convert %q to timestamp", value)
+	case []byte:
+		return t.Scan(string(value))
+	default:
+		return fmt.Errorf("can not convert %T to timestamp", v)
 	}
-	return fmt.Errorf("can not convert %v to timestamp", v)
 }
+
+// GormDataType 显式声明列类型,使 AutoMigrate 在 MySQL 映射为 datetime、PostgreSQL 映射为 timestamp。
+func (LocalTime) GormDataType() string { return "time" }
 
 func (t *LocalTime) String() string {
 	// 如果时间 null 那么我们需要把返回的值进行修改
@@ -106,10 +130,28 @@ func (t LocalTime) MarshalJSON() ([]byte, error) {
 type StringArray []string
 
 func (m *StringArray) Scan(val interface{}) error {
-	s := val.([]uint8)
-	ss := strings.Split(string(s), ",")
-	*m = ss
+	switch v := val.(type) {
+	case nil:
+		*m = nil
+	case []byte:
+		*m = splitComma(string(v))
+	case string:
+		*m = splitComma(v)
+	default:
+		return fmt.Errorf("can not convert %T to StringArray", val)
+	}
 	return nil
+}
+
+// GormDataType 声明列类型为 text,避免 PostgreSQL 下被推断成其他类型。
+func (StringArray) GormDataType() string { return "text" }
+
+// splitComma 将逗号分隔的字符串拆分为切片,空字符串返回空切片。
+func splitComma(s string) []string {
+	if s == "" {
+		return []string{}
+	}
+	return strings.Split(s, ",")
 }
 func (m StringArray) Value() (driver.Value, error) {
 	str := strings.Join(m, ",")
