@@ -111,3 +111,34 @@ func TestStringArray_GormDataType(t *testing.T) {
 		t.Errorf("StringArray.GormDataType() = %s, want text", got)
 	}
 }
+
+// Value/Scan 往返:MySQL(pgx 返回 time.Time/string) 与 PostgreSQL 数据流一致。
+func TestLocalTime_ValueScanRoundTrip(t *testing.T) {
+	lt := LocalTime(time.Date(2026, 8, 17, 10, 30, 0, 0, time.UTC))
+	v, err := lt.Value()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var back LocalTime
+	if err := back.Scan(v); err != nil {
+		t.Fatal(err)
+	}
+	if !time.Time(back).Equal(time.Time(lt)) {
+		t.Errorf("round trip = %v, want %v", time.Time(back), time.Time(lt))
+	}
+}
+
+func TestStringArray_ValueScanRoundTrip(t *testing.T) {
+	sa := StringArray{"a", "b", "c"}
+	v, err := sa.Value()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var back StringArray
+	if err := back.Scan(v); err != nil {
+		t.Fatal(err)
+	}
+	if len(back) != 3 || back[0] != "a" || back[1] != "b" || back[2] != "c" {
+		t.Errorf("round trip = %v, want %v", back, sa)
+	}
+}
